@@ -308,6 +308,8 @@ const USUARIOS_PERMITIDOS = [
   { usuario: "BEAIS12331", password: "PEHR620608"  },
   { usuario: "BMEXS5735", password: "VADM851114"  },
   { usuario: "BEAIS11036", password: "RIRR841121"  },
+  { usuario: "BMEXS2962", password: "SIHP840929"  },
+  { usuario: "BEAIS11016", password: "SASA740611"  },
   { usuario: "ERNESTO", password: "BETA"  },
 ];
 // ══════════════════════════════════════════════════════
@@ -654,11 +656,17 @@ function fmtDate(dateStr) {
   return new Date(dateStr).toLocaleDateString("es-MX");
 }
 function badge(status) {
-  const c = STATUS_CONFIG[status] || {};
+  const c = STATUS_CONFIG[status] || { dot:"#94a3b8", bg:"rgba(148,163,184,0.10)", border:"rgba(148,163,184,0.25)", label:"#94a3b8" };
   return `<span style="display:inline-flex;align-items:center;gap:5px;background:${c.bg};border:1px solid ${c.border};color:${c.label};border-radius:20px;padding:3px 10px;font-size:11px;font-weight:700;letter-spacing:0.05em;">
     <span style="width:6px;height:6px;border-radius:50%;background:${c.dot};box-shadow:0 0 6px ${c.dot};flex-shrink:0;"></span>
     ${status.toUpperCase()}
   </span>`;
+}
+// Badge que refleja la MISMA clasificación que usan las fichas del dashboard (por columna Zona)
+function fichaBadge(v) {
+  const cat = getZonaCategoria(v);
+  const label = cat === "Administrativo" ? "Uso Administrativo" : cat;
+  return badge(label);
 }
 function showToast(msg, type="success") {
   const t = document.createElement("div");
@@ -1937,7 +1945,7 @@ function openNotificationsModal() {
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <div><span style="color:#22d3ee;font-family:'DM Mono',monospace;font-weight:600;font-size:13px;">${v.id}</span>
             <span style="color:var(--text3);font-size:12px;margin-left:8px;">${v.plate} · ${v.model}</span></div>
-            ${badge(v.status)}
+            ${fichaBadge(v)}
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;">
             ${alerts.map(a=>`<div style="display:flex;align-items:center;gap:8px;font-size:13px;">
@@ -1961,31 +1969,30 @@ function openNotificationsModal() {
 }
 
 function openOtrosModal() {
-  const ESTATUS_PRINCIPALES = ["Operando","Mantenimiento","Siniestrada","Sin Uso","Uso Administrativo"];
-  const otrosVeh = vehicles.filter(v => !ESTATUS_PRINCIPALES.includes(v.status));
+  const otrosVeh = vehicles.filter(v => getZonaCategoria(v) === "Otros");
 
-  // Agrupar por estatus real
-  const byStatus = {};
+  // Agrupar por el valor real que tienen en la columna ZONA
+  const byZona = {};
   otrosVeh.forEach(v => {
-    const s = v.status && v.status.trim() !== "" ? v.status : "Sin Estatus";
-    if (!byStatus[s]) byStatus[s] = [];
-    byStatus[s].push(v);
+    const z = v.zona && v.zona.trim() !== "" ? v.zona.trim() : "Sin Zona";
+    if (!byZona[z]) byZona[z] = [];
+    byZona[z].push(v);
   });
 
-  const estatusList = Object.keys(byStatus).sort();
+  const zonaList = Object.keys(byZona).sort();
 
   const body = otrosVeh.length === 0
     ? `<div style="color:var(--text3);text-align:center;padding:60px 20px;">
         <div style="font-size:40px;margin-bottom:12px;">📦</div>
         <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:6px;">Sin vehículos en Otros</div>
-        <div style="font-size:13px;">Todos los vehículos tienen uno de los 4 estatus principales.</div>
+        <div style="font-size:13px;">Todos los vehículos están clasificados en Operando, Mantenimiento, Siniestradas o Uso Administrativo según su Zona.</div>
       </div>`
-    : estatusList.map(est => {
-        const lista = byStatus[est];
+    : zonaList.map(z => {
+        const lista = byZona[z];
         return `
           <div style="margin-bottom:24px;">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
-              <div style="background:rgba(251,146,60,0.15);border:1px solid rgba(251,146,60,0.35);border-radius:8px;padding:4px 14px;color:#fb923c;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">${est}</div>
+              <div style="background:rgba(251,146,60,0.15);border:1px solid rgba(251,146,60,0.35);border-radius:8px;padding:4px 14px;color:#fb923c;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">${z}</div>
               <div style="color:#475569;font-size:12px;">${lista.length} unidad${lista.length!==1?'es':''}</div>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
@@ -1995,7 +2002,7 @@ function openOtrosModal() {
                     <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
                       <span style="color:#22d3ee;font-family:'DM Mono',monospace;font-weight:600;font-size:13px;">${v.id}</span>
                       <span style="color:#475569;font-size:12px;">${v.plate}</span>
-                      <span style="background:rgba(251,146,60,0.12);border:1px solid rgba(251,146,60,0.3);color:#fb923c;border-radius:12px;padding:2px 9px;font-size:11px;font-weight:700;">${v.status||"Sin Estatus"}</span>
+                      <span style="background:rgba(251,146,60,0.12);border:1px solid rgba(251,146,60,0.3);color:#fb923c;border-radius:12px;padding:2px 9px;font-size:11px;font-weight:700;">${v.zona||"Sin Zona"}</span>
                     </div>
                     <div style="color:var(--text2);font-size:13px;font-weight:600;">${v.model}</div>
                     <div style="color:#475569;font-size:12px;margin-top:2px;">👤 ${v.driver} · 📍 ${v.location} · 🚛 ${v.type||"—"}</div>
@@ -2006,11 +2013,11 @@ function openOtrosModal() {
           </div>`;
       }).join('');
 
-  const resumen = estatusList.map(s => `<span style="background:rgba(251,146,60,0.1);border:1px solid rgba(251,146,60,0.25);border-radius:6px;padding:3px 10px;color:#fb923c;font-size:12px;font-weight:700;">${s}: ${byStatus[s].length}</span>`).join(' ');
+  const resumen = zonaList.map(z => `<span style="background:rgba(251,146,60,0.1);border:1px solid rgba(251,146,60,0.25);border-radius:6px;padding:3px 10px;color:#fb923c;font-size:12px;font-weight:700;">${z}: ${byZona[z].length}</span>`).join(' ');
 
   openModal(buildModal(
     `📦 Otros · ${otrosVeh.length} unidad${otrosVeh.length!==1?'es':''}`,
-    `Vehículos con estatus distinto a los 5 principales`,
+    `Vehículos cuya Zona no corresponde a Operando, Mantenimiento, Siniestradas ni Uso Administrativo`,
     `${otrosVeh.length>0?`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;">${resumen}</div>`:''}${body}`,
     `<button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>`
   ));
@@ -2028,18 +2035,41 @@ function renderCards() {
   }
 }
 
+// ── Clasificación de vehículos según la columna ZONA ──
+// (independiente del campo ESTATUS, que se sigue usando para la ficha "Registro")
+function normalizeZona(str) {
+  return (str||"").toString().trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+const ZONA_CATEGORIAS = {
+  "Operando":       ["TRABAJANDO"],
+  "Mantenimiento":  ["TALLER EXTERNO", "TALLER INTERNO"],
+  "Siniestrada":    ["CORRALON", "PERDIDA TOTAL", "ROBO", "ASEGURADORA"],
+  "Administrativo": ["USO PERSONAL", "CORPORATIVO"],
+  "Sin Uso":        ["POR ASIGNAR", "SIN ASIGNAR"]
+};
+function getZonaCategoria(v) {
+  const z = normalizeZona(v.zona);
+  if (!z) return "Otros";
+  for (const cat in ZONA_CATEGORIAS) {
+    if (ZONA_CATEGORIAS[cat].includes(z)) return cat;
+  }
+  return "Otros";
+}
+function isSinUso(v) {
+  return getZonaCategoria(v) === "Sin Uso";
+}
+
 function render() {
   const alertVehicles = vehicles.filter(v => getVehicleAlerts(v).length > 0);
-  const ESTATUS_PRINCIPALES = ["Operando","Mantenimiento","Siniestrada","Sin Uso","Uso Administrativo"];
-  const TIPOS_PRINCIPALES = ["Auto","Small Van","Large Van","Camion 3.5 Ton","Camión 3.5 Ton","Moto","Uso Administrativo"];
   const counts = {
-    op:       vehicles.filter(v=>v.status==="Operando").length,
-    mant:     vehicles.filter(v=>v.status==="Mantenimiento").length,
-    sin:      vehicles.filter(v=>v.status==="Siniestrada").length,
-    nouse:    vehicles.filter(v=>v.status==="Sin Uso").length,
-    admin:    vehicles.filter(v=>v.status==="Uso Administrativo").length,
-    otros:    vehicles.filter(v=>!ESTATUS_PRINCIPALES.includes(v.status)).length,
-    otrosVeh: vehicles.filter(v=>!ESTATUS_PRINCIPALES.includes(v.status))
+    registro: vehicles.filter(v=>v.status==="Operando").length,
+    op:       vehicles.filter(v=>getZonaCategoria(v)==="Operando").length,
+    mant:     vehicles.filter(v=>getZonaCategoria(v)==="Mantenimiento").length,
+    sin:      vehicles.filter(v=>getZonaCategoria(v)==="Siniestrada").length,
+    nouse:    vehicles.filter(v=>isSinUso(v)).length,
+    admin:    vehicles.filter(v=>getZonaCategoria(v)==="Administrativo").length,
+    otros:    vehicles.filter(v=>getZonaCategoria(v)==="Otros").length,
+    otrosVeh: vehicles.filter(v=>getZonaCategoria(v)==="Otros")
   };
   const globalFines = totalGlobalFines();
 
@@ -2049,7 +2079,12 @@ function render() {
     let matchFilter = true;
     if (filterSpecial === "fines") matchFilter = (v.fines||[]).length > 0;
     else if (filterSpecial === "maint") matchFilter = (v.maintenanceHistory||[]).length > 0;
-    else if (filterStatus !== "all") matchFilter = v.status === filterStatus;
+    else if (filterStatus !== "all") {
+      if (filterStatus.startsWith("ZONA:")) matchFilter = getZonaCategoria(v) === filterStatus.slice(5);
+      else if (filterStatus === "REGISTRO:Operando") matchFilter = v.status === "Operando";
+      else if (filterStatus === "Sin Uso") matchFilter = isSinUso(v);
+      else matchFilter = v.status === filterStatus;
+    }
     return matchSearch && matchFilter;
   });
 
@@ -2076,7 +2111,7 @@ function render() {
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:14px;">
-      ${[["Total Flota","🚛",vehicles.length,"#22d3ee","all"],["Operando","✅",counts.op,"#4ade80","Operando"],["En Mantenimiento","🔧",counts.mant,"#facc15","Mantenimiento"],["Siniestradas","🚨",counts.sin,"#f87171","Siniestrada"],["Sin Uso","⏸️",counts.nouse,"#94a3b8","Sin Uso"],["Uso Administrativo","🏢",counts.admin,"#a78bfa","Uso Administrativo"]].map(([lbl,icon,val,color,filtro])=>`
+      ${[["Total Flota","🚛",vehicles.length,"#22d3ee","all"],["Registro","📋",counts.registro,"#38bdf8","REGISTRO:Operando"],["Operando","✅",counts.op,"#4ade80","ZONA:Operando"],["En Mantenimiento","🔧",counts.mant,"#facc15","ZONA:Mantenimiento"],["Siniestradas","🚨",counts.sin,"#f87171","ZONA:Siniestrada"],["Sin Uso","⏸️",counts.nouse,"#94a3b8","Sin Uso"],["Uso Administrativo","🏢",counts.admin,"#a78bfa","ZONA:Administrativo"]].map(([lbl,icon,val,color,filtro])=>`
         <div onclick="filterStatus='${filtro}';filterSpecial=null;render()" class="card-hover" style="background:${filterStatus===filtro&&!filterSpecial?color+'18':'var(--card-bg)'};border:1px solid ${filterStatus===filtro&&!filterSpecial?color+'80':'var(--card-border)'};border-radius:12px;padding:18px 22px;display:flex;align-items:center;gap:16px;cursor:pointer;transition:all 0.2s;${filterStatus===filtro&&!filterSpecial?'box-shadow:0 0 20px '+color+'30;':''}">
           <div style="width:44px;height:44px;border-radius:10px;background:${color}25;border:1px solid ${color}40;display:flex;align-items:center;justify-content:center;font-size:20px;">${icon}</div>
           <div><div style="color:var(--text3);font-size:12px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:4px;">${lbl}</div>
@@ -2142,6 +2177,7 @@ function render() {
         <option value="Sin Uso" ${filterStatus==="Sin Uso"?"selected":""}>Sin Uso</option>
         <option value="Uso Administrativo" ${filterStatus==="Uso Administrativo"?"selected":""}>Uso Administrativo</option>
         ${(()=>{
+          const ESTATUS_PRINCIPALES = ["Operando","Mantenimiento","Siniestrada","Sin Uso","Uso Administrativo"];
           const otros = [...new Set(vehicles.filter(v=>!ESTATUS_PRINCIPALES.includes(v.status)).map(v=>v.status||"Sin Estatus"))].sort();
           if (!otros.length) return "";
           return '<optgroup label="── Otros ──" style="color:var(--text3);">' +
@@ -2172,7 +2208,7 @@ function render() {
               <div style="color:var(--text);font-size:17px;font-weight:700;letter-spacing:-0.02em;">${v.model}</div>
               <div style="color:var(--text);font-size:20px;font-weight:800;letter-spacing:0.06em;font-family:'DM Mono',monospace;margin-top:4px;">${v.plate}</div>
               <div style="color:var(--text3);font-size:12px;margin-top:2px;">${v.type}</div>
-            </div>${badge(v.status)}
+            </div>${fichaBadge(v)}
           </div>
           <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px;">
             ${[["👤 Conductor del Día",v.driver],["🆔 Usuario Beta",v.usuario],["🚚 Asignación BD Flotilla",v.driverFlotilla],["🛣 Kilometraje",v.mileage]].map(([lbl,val])=>`
