@@ -310,6 +310,7 @@ const USUARIOS_PERMITIDOS = [
   { usuario: "BEAIS11036", password: "RIRR841121"  },
   { usuario: "BMEXS2962", password: "SIHP840929"  },
   { usuario: "BEAIS11016", password: "SASA740611"  },
+  { usuario: "BMEXS309", password: "GAPP000604"  },
   { usuario: "ERNESTO", password: "BETA"  },
 ];
 // ══════════════════════════════════════════════════════
@@ -413,7 +414,10 @@ let vehicles = [];
 let _selectedStatus = null; // almacena el estatus elegido en el modal de edición
 let currentDetailId = null; // _key del vehículo cuya ficha está abierta actualmente (o null)
 
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzQYsAEEqpSHNMOhOcgLranG8xUhlhr5VvP8uPeQVmRizz8DeAthhxkcEDRfcQI8H-Z5A/exec";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwkBAuJj7euRz4K8fQO7P79dd93fo5NAPMrPhARXYBaBwIDYa2zv5FyhGI_tArcu_ZehQ/exec";
+// Link único de consulta pública (pide la placa) que se codifica en TODOS los QR de la flotilla.
+// Sustituye por la URL real donde publiques consulta.html (ej. GitHub Pages).
+const CONSULTA_URL = "https://betalastmile.github.io/CONSULTADOCUMENTOS/";
 const SHEET_URL       = "https://docs.google.com/spreadsheets/d/1mOTFHgkjFliZ5AX77SW-7aqZPgNbHSqBCClPd7dwEIY/edit?gid=674906336#gid=674906336";
 
 let sheetsConectado = true;
@@ -1039,7 +1043,7 @@ function openDetailModal(id) {
   `;
 
   const footer = `
-    <button class="btn btn-ghost" style="border-color:rgba(34,211,238,0.3);color:#22d3ee;" onclick="closeModal();openQRModal('${v._key}')">📋 Ver / Generar QR</button>
+    <button class="btn btn-ghost" style="border-color:rgba(34,211,238,0.3);color:#22d3ee;" onclick="closeModal();openQRModal('${v._key}')">📋 Ver QR</button>
 
     <button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>
   `;
@@ -1835,27 +1839,23 @@ function removeFineFromModal(id, idx) {
   render();
 }
 
-function buildQRText(v) {
-  const lines = [`PLACA: ${v.plate}`, `MARCA: ${v.marca||v.model}`];
-  if (v.submarca) lines.push(`SUBMARCA: ${v.submarca}`);
-  const tcLink = v.links?.tc||"", polLink = v.links?.polizaDigital||"";
-  if (tcLink||polLink) { lines.push("","--- DOCUMENTOS ---"); if(tcLink) lines.push(`TARJETA CIRCULACION: ${tcLink}`); if(polLink) lines.push(`POLIZA DIGITAL: ${polLink}`); }
-  return lines.join("\n");
-}
-
 function openQRModal(id) {
   const v = vehicles.find(x => x._key === id);
   if (!v) return;
-  const alreadyGenerated = !!v.qrGenerated;
   const tcLink = v.links?.tc||"", polLink = v.links?.polizaDigital||"";
   const body = `
     <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;">
       <div style="flex:1;min-width:260px;">
-        <div style="color:#22d3ee;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px;">Datos codificados</div>
+        <div style="color:#22d3ee;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px;">Cómo funciona</div>
+        <div style="background:rgba(34,211,238,0.05);border:1px solid rgba(34,211,238,0.2);border-radius:10px;padding:12px 14px;margin-bottom:20px;">
+          <span style="color:var(--text2);font-size:13px;line-height:1.5;">Este QR es <strong style="color:var(--text)">el mismo para toda la flotilla</strong>. Al escanearlo, se pide la <strong style="color:var(--text)">placa</strong> del vehículo y se muestran sus datos.</span>
+        </div>
+        <div style="color:#22d3ee;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:12px;">Lo que verá esta unidad al consultarse</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
           <div class="info-block"><div class="lbl">Placa</div><div class="val">${v.plate}</div></div>
           <div class="info-block"><div class="lbl">Marca</div><div class="val">${v.marca||v.model}</div></div>
           ${v.submarca?`<div class="info-block"><div class="lbl">Submarca</div><div class="val">${v.submarca}</div></div>`:""}
+          <div class="info-block"><div class="lbl">Conductor</div><div class="val">${v.driver||"Sin asignar"}</div></div>
         </div>
         <div style="color:#22d3ee;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:12px;">Links incluidos</div>
         <div style="display:flex;flex-direction:column;gap:8px;">
@@ -1868,48 +1868,21 @@ function openQRModal(id) {
             ${polLink?`<span style="color:#4ade80;font-size:12px;font-weight:700;">✓ Incluido</span>`:`<span style="color:var(--text3);font-size:12px;">Sin link</span>`}
           </div>
         </div>
-        ${alreadyGenerated?`
-        <div style="margin-top:18px;background:rgba(248,113,113,0.07);border:1px solid rgba(248,113,113,0.25);border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;">
-          <span style="font-size:18px;">🔒</span>
-          <div><div style="color:#f87171;font-size:13px;font-weight:700;">QR ya generado</div><div style="color:var(--text3);font-size:12px;margin-top:2px;">Solo se permite uno por unidad.</div></div>
-        </div>`:`
-        <div style="margin-top:18px;background:rgba(34,211,238,0.05);border:1px solid rgba(34,211,238,0.2);border-radius:10px;padding:12px 14px;">
-          <span style="color:var(--text2);font-size:12px;">Solo se puede generar <strong style="color:var(--text)">una vez</strong> por unidad.</span>
-        </div>`}
       </div>
       <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
-        <div style="color:#94a3b8;font-size:12px;font-weight:600;text-transform:uppercase;">Código QR</div>
+        <div style="color:#94a3b8;font-size:12px;font-weight:600;text-transform:uppercase;">Código QR (único para la flotilla)</div>
         <div style="background:#fff;padding:12px;border-radius:12px;border:1px solid #1a1f2e;width:210px;height:210px;display:flex;align-items:center;justify-content:center;">
-          <div id="qr-canvas-${id}" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
-            ${alreadyGenerated?`<div id="qr-render-${id}"></div>`:`<svg width="60" height="60" viewBox="0 0 100 100" fill="none" stroke="#ccc" stroke-width="5"><rect x="10" y="10" width="30" height="30" rx="3"/><rect x="60" y="10" width="30" height="30" rx="3"/><rect x="10" y="60" width="30" height="30" rx="3"/><rect x="18" y="18" width="14" height="14" fill="#ccc" stroke="none"/><rect x="68" y="18" width="14" height="14" fill="#ccc" stroke="none"/><rect x="18" y="68" width="14" height="14" fill="#ccc" stroke="none"/></svg>`}
-          </div>
+          <div id="qr-canvas-${id}" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;"></div>
         </div>
-        ${!alreadyGenerated
-          ?`<button class="btn btn-primary" style="width:210px;" onclick="generarQR('${id}')">⚡ Generar QR</button>`
-          :`<button class="btn btn-ghost" style="width:210px;" onclick="descargarQR('${id}')">⬇ Descargar PNG</button>`}
+        <button class="btn btn-ghost" style="width:210px;" onclick="descargarQR('${id}')">⬇ Descargar PNG</button>
         <p style="font-size:10px;color:#475569;text-align:center;">236 × 236 px · 300 DPI</p>
       </div>
     </div>`;
   openModal(buildModal(`Código QR · ${v.id}`, `${[v.marca,v.submarca].filter(Boolean).join(" ")||v.model} · ${v.plate}`, body, `<button class="btn btn-ghost" onclick="closeModal()">Cerrar</button>`));
-  if (alreadyGenerated && v.qrText) {
-    setTimeout(() => {
-      const el = document.getElementById(`qr-render-${id}`);
-      if (el) new QRCode(el, { text: v.qrText, width: 186, height: 186, correctLevel: QRCode.CorrectLevel.M });
-    }, 50);
-  }
-}
-
-function generarQR(id) {
-  const v = vehicles.find(x => x._key === id);
-  if (!v || v.qrGenerated) { showToast("Este vehículo ya tiene un QR", "error"); return; }
-  const text = buildQRText(v);
-  if (!text.trim()) { showToast("Sin datos para generar QR", "error"); return; }
-  const container = document.getElementById(`qr-canvas-${id}`);
-  if (!container) return;
-  container.innerHTML = "";
-  new QRCode(container, { text, width: 186, height: 186, correctLevel: QRCode.CorrectLevel.M });
-  v.qrGenerated = true; v.qrText = text;
-  setTimeout(() => { closeModal(); openQRModal(id); showToast(`QR generado para ${id}`); }, 400);
+  setTimeout(() => {
+    const el = document.getElementById(`qr-canvas-${id}`);
+    if (el) { el.innerHTML = ""; new QRCode(el, { text: CONSULTA_URL, width: 186, height: 186, correctLevel: QRCode.CorrectLevel.M }); }
+  }, 50);
 }
 
 function descargarQR(id) {
