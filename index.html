@@ -311,6 +311,8 @@ const USUARIOS_PERMITIDOS = [
   { usuario: "BMEXS2962", password: "SIHP840929"  },
   { usuario: "BEAIS11016", password: "SASA740611"  },
   { usuario: "BMEXS309", password: "GAPP000604"  },
+  { usuario: "BMEXH4019", password: "GAVH841205"  },
+  { usuario: "BEAIS6290", password: "SIVF501002"  },
   { usuario: "ERNESTO", password: "BETA"  },
 ];
 // ══════════════════════════════════════════════════════
@@ -356,6 +358,7 @@ function toggleLoginPass() {
 }
 
 function cerrarSesion() {
+  try { localStorage.removeItem("flotilla_cache_v1"); } catch(e) {}
   if (!confirm("¿Cerrar sesión?")) return;
   try { localStorage.removeItem("flotilla_session"); } catch(e) {}
   location.reload();
@@ -410,6 +413,9 @@ window.addEventListener("DOMContentLoaded", initLoginCanvas);
 
 // ══════════════════════════════════════════════════════
 
+// Pon en false para volver a habilitar la edición de vehículos
+const EDICION_BLOQUEADA = true;
+
 let vehicles = [];
 let _selectedStatus = null; // almacena el estatus elegido en el modal de edición
 let currentDetailId = null; // _key del vehículo cuya ficha está abierta actualmente (o null)
@@ -432,7 +438,7 @@ async function apiGet(action, params = {}) {
     return await res.json();
   } catch(e) {
     console.error("API GET error:", e);
-    showToast("Error de conexión con Google Sheets", "error");
+    if (!_silentLoad) showToast("Error de conexión con Google Sheets", "error");
     return null;
   }
 }
@@ -456,7 +462,37 @@ async function apiPost(action, data = {}) {
   }
 }
 
-async function cargarDatosDesdeSheets() {
+const CACHE_KEY = "flotilla_cache_v1";
+let _lastDataHash = "";
+let _loadingData = false;
+let _silentLoad = false;
+let _lastLoadAt = 0;
+
+function buildVehicles(raw) {
+  const s = (v) => (v !== undefined && v !== null) ? String(v).trim() : "";
+  const resguardoMap = {};
+  (raw.rData || []).forEach(r => {
+    resguardoMap[s(r.ECO)] = {
+      direccion: s(r.Direccion), licencia: s(r.Licencia), domicilio: s(r.Domicilio),
+      fachada: s(r.Fachada), gps: s(r.GPS), conductor: s(r.Operador),
+    };
+  });
+  // Índices por ECO (antes era un filter() por cada vehículo = lento con muchas filas)
+  const multasBy = {}, mantosBy = {};
+  (raw.mData  || []).forEach(m => { (multasBy[m.ECO] = multasBy[m.ECO] || []).push(m); });
+  (raw.mtData || []).forEach(m => { (mantosBy[m.ECO] = mantosBy[m.ECO] || []).push(m); });
+  return raw.vData.map((row, idx) => {
+    const rowEco = row["N° ECONÓMICO"] ?? row.ECO;
+    const v = rowToVehicle(row, multasBy[rowEco] || [], mantosBy[rowEco] || [], idx);
+    if (resguardoMap[v.id]) v.resguardo = resguardoMap[v.id];
+    return v;
+  });
+}
+
+async function cargarDatosDesdeSheets(silent = false) {
+  if (_loadingData) return;            // nunca dos cargas al mismo tiempo
+  _loadingData = true;
+  _silentLoad = silent;
   try {
     const [vData, mData, mtData, rData] = await Promise.all([
       apiGet("getFlotilla"),
@@ -464,42 +500,30 @@ async function cargarDatosDesdeSheets() {
       apiGet("getMantenimiento"),
       apiGet("getResguardos")
     ]);
-
     if (!vData) {
-      showToast("No se pudo conectar con Google Sheets. Revisa la URL.", "error");
+      if (!silent) showToast("No se pudo conectar con Google Sheets. Revisa la URL.", "error");
       return;
     }
+    // Si hubo un guardado mientras cargaba, estos datos pueden estar viejos: descartar
+    if (silent && (pendingSaves > 0 || Date.now() - lastSaveCompletedAt < 5000)) return;
 
-    // Indexar resguardos por ECO para lookup rápido
-    const resguardoMap = {};
-    (rData || []).forEach(r => {
-      const s = (v) => (v !== undefined && v !== null) ? String(v).trim() : "";
-      resguardoMap[s(r.ECO)] = {
-        direccion:  s(r.Direccion),
-        licencia:   s(r.Licencia),
-        domicilio:  s(r.Domicilio),
-        fachada:    s(r.Fachada),
-        gps:        s(r.GPS),
-        conductor:  s(r.Operador),
-      };
-    });
+    const raw = { vData, mData, mtData, rData };
+    const str = JSON.stringify(raw);
+    _lastLoadAt = Date.now();
+    if (str === _lastDataHash) return;  // nada cambió: no re-renderizar
+    _lastDataHash = str;
+    try { localStorage.setItem(CACHE_KEY, str); } catch(e) {}
 
-    vehicles = vData.map((row, idx) => {
-      const rowEco = row["N° ECONÓMICO"] ?? row.ECO;
-      const multas = (mData || []).filter(m => m.ECO === rowEco);
-      const mantos = (mtData || []).filter(m => m.ECO === rowEco);
-      const v = rowToVehicle(row, multas, mantos, idx);
-      // Inyectar resguardo desde hoja Resguardos
-      if (resguardoMap[v.id]) v.resguardo = resguardoMap[v.id];
-      return v;
-    });
-
+    vehicles = buildVehicles(raw);
     sheetsConectado = true;
-    showToast(`✅ ${vehicles.length} vehículos cargados desde Google Sheets`);
+    if (!silent) showToast(`✅ ${vehicles.length} vehículos cargados desde Google Sheets`);
     render();
     refreshDetailIfOpen();
   } catch(e) {
-    showToast("Error al cargar datos: " + e.message, "error");
+    if (!silent) showToast("Error al cargar datos: " + e.message, "error");
+  } finally {
+    _loadingData = false;
+    _silentLoad = false;
   }
 }
 
@@ -611,16 +635,13 @@ function vehicleToRow(v) {
 }
 
 function showLoadingOverlay(msg = "Guardando en Google Sheets…") {
+  // Indicador NO bloqueante (esquina inferior): puedes seguir usando la app mientras guarda
   let el = document.getElementById("loading-overlay");
   if (!el) {
     el = document.createElement("div");
     el.id = "loading-overlay";
-    el.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;z-index:3000;backdrop-filter:blur(4px);";
-    el.innerHTML = `<div style="background:#0f1117;border:1px solid #1e2530;border-radius:16px;padding:32px 40px;text-align:center;">
-      <div style="font-size:32px;margin-bottom:16px;animation:spin 1s linear infinite;display:inline-block">⟳</div>
-      <div id="loading-msg" style="color:#e2e8f0;font-weight:700;font-size:15px;">${msg}</div>
-      <div style="color:#475569;font-size:12px;margin-top:6px;">Conectando con Google Sheets…</div>
-    </div>`;
+    el.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:3000;pointer-events:none;background:var(--modal-bg);border:1px solid var(--border2);border-radius:12px;padding:10px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,0.35);";
+    el.innerHTML = '<span style="display:inline-block;animation:spin 1s linear infinite;font-size:16px;">⟳</span><span id="loading-msg" style="color:var(--text);font-weight:600;font-size:13px;"></span>';
     document.body.appendChild(el);
     if (!document.getElementById("spin-style")) {
       const s = document.createElement("style");
@@ -628,10 +649,9 @@ function showLoadingOverlay(msg = "Guardando en Google Sheets…") {
       s.textContent = "@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}";
       document.head.appendChild(s);
     }
-  } else {
-    document.getElementById("loading-msg").textContent = msg;
-    el.style.display = "flex";
   }
+  document.getElementById("loading-msg").textContent = msg;
+  el.style.display = "flex";
 }
 function hideLoadingOverlay() {
   const el = document.getElementById("loading-overlay");
@@ -1285,6 +1305,7 @@ function evSelectStatus(s) {
 }
 
 function openEditModal(id) {
+  if (EDICION_BLOQUEADA) { showToast("🔒 La edición está bloqueada por el momento", "error"); return; }
   const v = vehicles.find(x => x._key === id);
   if (!v) return;
 
@@ -1396,6 +1417,7 @@ function openEditModal(id) {
 }
 
 function saveEdit(id) {
+  if (EDICION_BLOQUEADA) { showToast("🔒 La edición está bloqueada por el momento", "error"); return; }
   const v = vehicles.find(x => x._key === id);
   if (!v) return;
   const gv = (eid) => document.getElementById(eid)?.value?.trim() || "";
@@ -2243,7 +2265,9 @@ function render() {
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;gap:8px;">
             <button class="btn btn-primary btn-sm" onclick="openDetailModal('${v._key}')">👁 Ver</button>
-            <button class="btn btn-ghost btn-sm" onclick="openEditModal('${v._key}')" style="border-color:rgba(168,85,247,0.3);color:#c084fc;">✏️ Editar</button>
+            ${EDICION_BLOQUEADA
+              ? `<button class="btn btn-ghost btn-sm" disabled title="Edición bloqueada por el momento" style="opacity:0.4;cursor:not-allowed;">🔒 Editar</button>`
+              : `<button class="btn btn-ghost btn-sm" onclick="openEditModal('${v._key}')" style="border-color:rgba(168,85,247,0.3);color:#c084fc;">✏️ Editar</button>`}
             <button class="btn btn-ghost btn-sm" onclick="openMaintenanceModal('${v._key}')" style="border-color:rgba(96,165,250,0.3);color:#60a5fa;">🔧 Mant.</button>
             <button class="btn btn-ghost btn-sm" onclick="openResguardoModal('${v._key}')" style="border-color:rgba(251,191,36,0.3);color:#fbbf24;">🏠 Resg.</button>
             <button class="btn btn-ghost btn-sm" onclick="openFinesModal('${v._key}')" style="border-color:rgba(248,113,113,0.3);color:#f87171;">🚨 Multas</button>
@@ -2315,6 +2339,24 @@ async function init() {
   splashProgress(10, "Conectando con Google Sheets…");
 
   if (APPS_SCRIPT_URL && APPS_SCRIPT_URL !== "PEGA_TU_URL_AQUI") {
+    // 1) Caché local: pinta de inmediato y actualiza en segundo plano
+    let cached = null;
+    try { cached = localStorage.getItem(CACHE_KEY); } catch(e) {}
+    if (cached) {
+      try {
+        const raw = JSON.parse(cached);
+        if (raw && raw.vData) {
+          _lastDataHash = cached;
+          vehicles = buildVehicles(raw);
+          render();
+          splashProgress(100, "¡Listo!");
+          setTimeout(hideSplash, 150);
+          cargarDatosDesdeSheets(true);
+          return;
+        }
+      } catch(e) { /* caché dañada: cargar normal */ }
+    }
+    // 2) Primera vez (sin caché): carga normal
     splashProgress(30, "Obteniendo vehículos…");
     await cargarDatosDesdeSheets();
     splashProgress(100, "¡Listo!");
@@ -2414,35 +2456,20 @@ function hideSplash() {
 
 // init() ahora se llama desde doLogin() al autenticarse correctamente
 
-// ── AUTO-REFRESH cada 15 segundos ──
-setInterval(async () => {
-  if (!sheetsConectado) return;
-  if (pendingSaves > 0 || (Date.now() - lastSaveCompletedAt) < 3000) return; // hay un guardado en curso o muy reciente: no pisar los datos locales todavía
-  try {
-    const [vData, mData, mtData, rData] = await Promise.all([
-      apiGet("getFlotilla"),
-      apiGet("getMultas"),
-      apiGet("getMantenimiento"),
-      apiGet("getResguardos")
-    ]);
-    if (!vData) return;
-    const resguardoMap = {};
-    (rData || []).forEach(r => {
-      const s = (v) => (v !== undefined && v !== null) ? String(v).trim() : "";
-      resguardoMap[s(r.ECO)] = { direccion:s(r.Direccion), licencia:s(r.Licencia), domicilio:s(r.Domicilio), fachada:s(r.Fachada), gps:s(r.GPS), conductor:s(r.Operador) };
-    });
-    vehicles = vData.map((row, idx) => {
-      const rowEco = row["N° ECONÓMICO"] ?? row.ECO;
-      const multas = (mData || []).filter(m => m.ECO === rowEco);
-      const mantos = (mtData || []).filter(m => m.ECO === rowEco);
-      const v = rowToVehicle(row, multas, mantos, idx);
-      if (resguardoMap[v.id]) v.resguardo = resguardoMap[v.id];
-      return v;
-    });
-    render();
-    refreshDetailIfOpen();
-  } catch(e) { console.warn("Auto-refresh error:", e); }
-}, 10000);
+// ── AUTO-REFRESH cada 60 s (en segundo plano, sin interrumpir) ──
+function puedeRefrescar() {
+  if (!sheetsConectado || document.hidden || !vehicles.length) return false;
+  if (pendingSaves > 0 || (Date.now() - lastSaveCompletedAt) < 5000) return false;
+  const mc = document.getElementById("modal-container");
+  if (mc && mc.innerHTML.trim()) return false;           // hay un modal/edición abierta
+  const ae = document.activeElement;
+  if (ae && ["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)) return false; // escribiendo
+  return true;
+}
+setInterval(() => { if (puedeRefrescar()) cargarDatosDesdeSheets(true); }, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - _lastLoadAt > 60000 && puedeRefrescar()) cargarDatosDesdeSheets(true);
+});
 </script>
 </body>
 </html>
